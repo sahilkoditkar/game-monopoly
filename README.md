@@ -23,10 +23,11 @@ An original property-trading board game for **2–4 players** that runs in the b
   - Houses and hotels must be built evenly, from a limited bank supply.
   - Mortgages, trades, debts and bankruptcy.
   - Optional round limit: the richest player wins.
-- **Graphics and animation:**
-  - 3D dice, hopping tokens, flying coins and floating money.
-  - Card-flip reveals, "SOLD!" stamps, turn banners and confetti.
-  - An optional 3D board tilt.
+- **3D city board:**
+  - The board is an island. Every property you own adds a tower to your district, and houses and hotels make it taller, so the skyline shows who is winning.
+  - Tumbling dice, hopping tokens, traffic, boats, and a day that turns to night as rounds pass.
+  - The camera follows the action. Drag to look around, pinch or scroll to zoom, double-tap the water to reset.
+  - A flat board is used on devices without a GPU, or by choice in the menu.
 - **Sound effects,** synthesized in the browser (no audio files).
 - **Responsive:** board plus side panel in landscape, and a stacked layout with bottom-sheet dialogs on phones.
 - **Autosave and continue.** The game is installable as a home-screen app and works offline after the first visit.
@@ -71,8 +72,9 @@ STATS=1 npx vitest run tests/stats.test.ts
 | `src/game/engine.ts` | Rules engine: phases, money, jail, building, auctions, trades, bankruptcy. It emits events for the UI. |
 | `src/game/ai.ts` | AI players: buying, bidding, building, debt handling and trades |
 | `src/ui/app.ts` | Game controller: plays events as animations and runs AI turns |
-| `src/ui/board.ts`, `dice.ts`, `fx.ts`, `sound.ts` | Board rendering, 3D dice, effects and audio |
-| `src/ui/setup.ts`, `modal.ts`, `styles.css` | Setup screen, dialogs and styling |
+| `src/ui/world/` | The 3D board (three.js, loaded on demand): `world.ts` scene, camera and animation, `models.ts` low-poly models, `tiles.ts` printed tile faces |
+| `src/ui/board.ts`, `dice.ts`, `fx.ts`, `sound.ts` | Flat board and dice, the interface both boards share, effects and audio |
+| `src/ui/setup.ts`, `modal.ts`, `styles.css`, `theme.css` | Setup screen, dialogs, layout and look |
 
 ## Workflow and deployment
 

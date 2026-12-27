@@ -8,12 +8,14 @@ import type { ActionCard } from '../game/types';
 import { tr, trText } from '../i18n';
 import { Game } from '../game/engine';
 import type { GameEvent, GameState, Player, TradeOffer, TradeSide } from '../game/types';
-import { BoardView } from './board';
+import { BoardView, type BoardLike, type DiceLike } from './board';
 import { DicePair } from './dice';
 import { centerOf, confetti, countTo, el, escapeHtml, floatText, flyCoins, money, sleep, toast } from './fx';
 import { button, deedCard, openModal, setWho, whoChip, type ModalHandle } from './modal';
 import { legacyToken, rulesHtml } from './setup';
 import { isMuted, play, setMuted } from './sound';
+import { setViewPref } from './world';
+import type { World } from './world/world';
 
 type Speed = 'normal' | 'fast' | 'turbo';
 const SPEEDS: Record<Speed, { step: number; ai: number; roll: number; banner: number; card: number }> = {
@@ -71,8 +73,11 @@ const setPref = (k: string, v: string) => {
 
 export class GameApp {
   private root = el('div', 'game');
-  private board = new BoardView();
-  private dice = new DicePair();
+  private board: BoardLike;
+  private dice: DiceLike;
+  private dicePair: DicePair | null = null;
+  /** Follow the active token with the camera (3D board). */
+  private follow = pref('st-follow', '1') === '1';
   private playersEl = el('div', 'players');
   private logEl = el('div', 'log');
   private controlsEl = el('div', 'controls');
@@ -86,7 +91,6 @@ export class GameApp {
   private destroyed = false;
   private displayCash: number[] = [];
   private speed: Speed = pref('st-speed', 'normal') as Speed;
-  private tilt = pref('st-tilt', '0') === '1';
   /** AI turns play at Fast speed even when the game speed is Normal. */
   private aiFast = pref('st-aifast', '1') === '1';
   /** Set by "Skip": the rest of the AI turns run at Turbo until a human is up again. */
@@ -102,7 +106,19 @@ export class GameApp {
     private game: Game,
     private mem: AiMemory[],
     private exit: (again?: boolean) => void,
+    /** The 3D world to play in, or null for the flat board. */
+    private world: World | null = null,
+    /** Rebuilds the screen after switching between the 3D and the flat board. */
+    private relaunch: () => void = () => {},
   ) {
+    if (world) {
+      this.board = this.dice = world;
+      world.follow = this.follow;
+      world.enterGame();
+    } else {
+      this.board = new BoardView();
+      this.dice = this.dicePair = new DicePair();
+    }
     if (this.mem.length !== game.state.players.length) this.mem = game.state.players.map(() => newMemory());
     this.build();
     this.displayCash = game.state.players.map((p) => p.cash);
@@ -133,9 +149,9 @@ export class GameApp {
       `<div class="tip-title">💡 ${tr('Quick tips')}</div>
        <ul>
          <li>${tr('Tap any <b>tile</b> to see its price and rents.')}</li>
-         <li>${tr('Tap a <b>player</b> to see their properties on the board.')}</li>
+         ${this.world ? `<li>${tr('Drag to look around the city. Pinch or scroll to zoom.')}</li>` : `<li>${tr('Tap a <b>player</b> to see their properties on the board.')}</li>`}
          <li>${tr('Glowing tiles show where your next roll can land.')}</li>
-         <li>${tr('Press <b>Space</b> to roll or end your turn. ⏩ <b>Skip</b> speeds through computer turns.')}</li>
+         ${window.matchMedia?.('(pointer: coarse)').matches ? '' : `<li>${tr('Press <b>Space</b> to roll or end your turn. ⏩ <b>Skip</b> speeds through computer turns.')}</li>`}
        </ul>`,
     );
     tip.setAttribute('role', 'dialog');
@@ -168,6 +184,7 @@ export class GameApp {
   /** Fast-forwards the AI players until a human has to act. */
   private skipAi() {
     this.skipping = true;
+    this.world?.finish();
     for (const a of document.getAnimations()) if (a.effect && isFinite(a.effect.getComputedTiming().endTime as number)) a.finish();
     play('click');
     this.renderControls();
@@ -204,18 +221,25 @@ export class GameApp {
     this.statusEl.setAttribute('aria-live', 'polite');
     const stage = el('main', 'stage');
     const boardWrap = el('div', 'board-wrap');
-    boardWrap.appendChild(this.board.root);
+    if (!this.world) boardWrap.appendChild(this.board.root);
     this.board.onTileClick = (i) => this.openTile(i);
 
-    const c = this.board.center;
-    c.innerHTML = `
+    const hub = el('div', 'center-hub');
+    if (this.world) {
+      // The board is the scene behind the page, so the controls get a bar of their own.
+      hub.classList.add('action-bar');
+      hub.append(this.statusEl, this.controlsEl);
+      this.world.canvas.setAttribute('aria-label', tr('Board'));
+    } else {
+      const c = this.board.center;
+      c.innerHTML = `
       <div class="center-glow"></div>
       <div class="center-logo"><span class="logo-sky">SKYLINE</span><span class="logo-ty">TYCOON</span></div>
       <div class="deck deck-fortune"><span>🔮</span><b>${currentEdition().decks.fortune}</b></div>
       <div class="deck deck-treasury"><span>💼</span><b>${currentEdition().decks.treasury}</b></div>`;
-    const hub = el('div', 'center-hub');
-    hub.append(this.dice.root, this.statusEl, this.controlsEl);
-    c.appendChild(hub);
+      hub.append(this.dicePair!.root, this.statusEl, this.controlsEl);
+      c.appendChild(hub);
+    }
 
     const side = el('aside', 'side');
     const logWrap = el('div', 'log-wrap');
@@ -231,7 +255,8 @@ export class GameApp {
 
     stage.append(boardWrap, side, this.bannerEl);
     this.root.append(top, stage);
-    this.root.classList.toggle('tilted', this.tilt);
+    if (this.world) this.root.append(hub);
+    this.root.classList.toggle('world', !!this.world);
     this.host.innerHTML = '';
     this.host.appendChild(this.root);
     // The setup screen may have been scrolled down to its Start button.
@@ -254,6 +279,7 @@ export class GameApp {
     let size: number;
     const short = landscape && vh < 520;
     this.root.classList.toggle('short', short);
+    if (this.world) return this.layoutWorld(landscape, short, vw);
     if (landscape) {
       const sideW = short ? Math.min(300, Math.max(220, vw * 0.3)) : Math.min(360, Math.max(250, vw * 0.27));
       this.root.style.setProperty('--side-w', `${sideW}px`);
@@ -267,6 +293,38 @@ export class GameApp {
     const dock = landscape && !short && free >= 380;
     document.body.classList.toggle('docked', dock);
     if (dock) document.body.style.setProperty('--dock-w', `${Math.min(440, free - 24)}px`);
+  }
+
+  /** Tells the 3D camera which part of the window the panels and dialogs leave free. */
+  private layoutWorld(landscape = this.root.classList.contains('landscape'), short = this.root.classList.contains('short'), vw = window.innerWidth) {
+    if (!this.world) return;
+    if (landscape) this.root.style.setProperty('--side-w', `${short ? Math.min(210, vw * 0.26) : Math.min(290, Math.max(230, vw * 0.21))}px`);
+    const dock = landscape && !short && vw >= 1000;
+    document.body.classList.toggle('docked', dock);
+    if (dock) document.body.style.setProperty('--dock-w', '360px');
+    const rect = (sel: string) => this.root.querySelector<HTMLElement>(sel)?.getBoundingClientRect();
+    const bar = rect('.action-bar');
+    if (bar) this.root.style.setProperty('--bar-h', `${Math.round(bar.height)}px`);
+    const top = rect('.topbar')?.bottom ?? 52;
+    const vh = window.innerHeight;
+    const i = { l: 8, t: top + 6, r: 8, b: bar ? vh - bar.top + 8 : 120 };
+    if (landscape) i.l = (rect('.side')?.right ?? 0) + 14;
+    else {
+      i.t = (rect('.players')?.bottom ?? top) + 8;
+      i.b += 48;
+    }
+    // On a phone a decision sheet replaces the player cards, so the tile stays in view above it.
+    const dialog = this.phaseModal?.handle.root;
+    if (dialog && !dialog.classList.contains('peeking')) {
+      // The action bar steps aside while a dialog asks the question.
+      i.b = 20;
+      if (dock) i.r = 384;
+      else if (!landscape) {
+        i.t = top + 6;
+        i.b = Math.max(i.b, Math.min(vh * 0.64, (dialog.querySelector<HTMLElement>('.modal')?.offsetHeight ?? 0) + 8));
+      }
+    }
+    this.world.setInsets({ l: Math.round(i.l), t: Math.round(i.t), r: Math.round(i.r), b: Math.round(i.b) });
   }
 
   // ------------------------------------------------------------------ rendering
@@ -286,6 +344,11 @@ export class GameApp {
     const human = this.humanActor();
     this.board.showReach(this.reach && human && s.phase === 'roll' && !human.inJail && !this.busy ? human.pos : null);
     for (const fn of this.live) fn();
+    if (this.world) {
+      this.layoutWorld();
+      if (this.phaseModal?.key.startsWith('buy')) this.world.focusTile(this.game.cur.pos);
+      else if (!this.busy) this.world.goHome();
+    }
   }
 
   private renderPlayers() {
@@ -578,8 +641,7 @@ export class GameApp {
   // ------------------------------------------------------------------ event playback
 
   private tokenPoint(pid: number) {
-    const t = this.board.tokenElement(pid);
-    return t ? centerOf(t.querySelector('.token-body') ?? t) : centerOf(this.board.root);
+    return this.board.tokenPoint(pid);
   }
 
   private panelPoint(pid: number) {
@@ -604,13 +666,18 @@ export class GameApp {
         this.bannerEl.style.setProperty('--banner-ms', `${this.t.banner}ms`);
         this.bannerEl.classList.add('show');
         play('turn');
+        this.world?.goHome();
         await sleep(p.ai ? this.t.banner * 0.6 : 250);
         break;
       }
       case 'roll':
         play('dice');
         await this.dice.roll(e.dice, this.t.roll);
-        if (e.doubles) floatText(centerOf(this.dice.root).x, centerOf(this.dice.root).y - 30, tr('DOUBLES!'), 'big gold');
+        {
+          const pt = this.dice.point();
+          if (e.doubles) floatText(pt.x, pt.y - 30, tr('DOUBLES!'), 'big gold');
+          else if (this.world && !this.turbo) floatText(pt.x, pt.y - 24, String(e.dice[0] + e.dice[1]), 'sum');
+        }
         break;
       case 'move': {
         const target = e.path[e.path.length - 1];
@@ -639,7 +706,7 @@ export class GameApp {
       case 'pay': {
         if (this.turbo) break;
         const from = this.tokenPoint(e.from);
-        const to = e.to !== null ? this.tokenPoint(e.to) : centerOf(this.board.center);
+        const to = e.to !== null ? this.tokenPoint(e.to) : this.board.centerPoint();
         if (e.to === null) play('pay');
         await flyCoins(from, to, e.to !== null ? 7 : 4, Math.round(((e.to !== null ? 650 : 450) * this.t.step) / 180));
         break;
@@ -647,7 +714,7 @@ export class GameApp {
       case 'buy': {
         this.board.renderTiles(s, e.tile);
         play('buy');
-        const pt = centerOf(this.board.tileElement(e.tile));
+        const pt = this.board.tilePoint(e.tile);
         floatText(pt.x, pt.y, tr('SOLD!'), 'stamp');
         await sleep(this.turbo ? 50 : 350);
         break;
@@ -657,7 +724,7 @@ export class GameApp {
         break;
       case 'jail': {
         play('jail');
-        const pt = centerOf(this.board.root);
+        const pt = this.board.centerPoint();
         floatText(pt.x, pt.y, tr('🚨 BUSTED!'), 'big red');
         await sleep(this.turbo ? 100 : 600);
         break;
@@ -1369,7 +1436,8 @@ export class GameApp {
         .join('')}</div></div>
       <label class="switch"><input type="checkbox" data-set="aifast" ${this.aiFast ? 'checked' : ''}/><span></span>${tr("⏩ Speed up computer players' turns")}</label>
       <label class="switch"><input type="checkbox" data-set="reach" ${this.reach ? 'checked' : ''}/><span></span>${tr('🎯 Show where I can land')}</label>
-      <label class="switch"><input type="checkbox" data-set="tilt" ${this.tilt ? 'checked' : ''}/><span></span>${tr('🧊 Tilted 3D board')}</label>`;
+      <label class="switch"><input type="checkbox" data-set="view" ${this.world ? 'checked' : ''}/><span></span>${tr('🏙️ 3D city board')}</label>
+      ${this.world ? `<label class="switch"><input type="checkbox" data-set="follow" ${this.follow ? 'checked' : ''}/><span></span>${tr('🎥 Camera follows the action')}</label>` : ''}`;
     settings.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((b) =>
       b.addEventListener('click', () => {
         this.speed = b.dataset.speed as Speed;
@@ -1390,10 +1458,15 @@ export class GameApp {
           this.reach = on;
           setPref('st-reach', on ? '1' : '0');
           this.render();
+        } else if (inp.dataset.set === 'follow') {
+          this.follow = on;
+          if (this.world) this.world.follow = on;
+          setPref('st-follow', on ? '1' : '0');
         } else {
-          this.tilt = on;
-          setPref('st-tilt', on ? '1' : '0');
-          this.root.classList.toggle('tilted', on);
+          // Nothing is lost: the game is rebuilt on the other board from its current state.
+          setViewPref(on ? '3d' : 'flat');
+          m.close();
+          this.relaunch();
         }
         play('click');
       }),
@@ -1503,6 +1576,7 @@ export class GameApp {
     });
     const w = s.winner !== null ? this.game.player(s.winner) : ranked[0];
     play('win');
+    this.world?.finale();
     confetti(window.innerWidth / 2, window.innerHeight / 3, 220);
     setTimeout(() => confetti(window.innerWidth * 0.25, window.innerHeight / 2, 120), 400);
     setTimeout(() => confetti(window.innerWidth * 0.75, window.innerHeight / 2, 120), 800);
@@ -1532,7 +1606,12 @@ export class GameApp {
         this.exit();
       }),
     );
-    row.appendChild(button(tr('👀 View board'), 'ghost', () => m.close()));
+    row.appendChild(
+      button(tr('👀 View board'), 'ghost', () => {
+        m.close();
+        this.world?.leaveFinale();
+      }),
+    );
     m.body.appendChild(row);
   }
 }

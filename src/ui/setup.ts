@@ -1,10 +1,12 @@
-import type { Difficulty, PlayerConfig, RaceGoal, Settings } from '../game/types';
+import { Game } from '../game/engine';
+import type { Difficulty, GameState, PlayerConfig, RaceGoal, Settings } from '../game/types';
 import { EDITIONS, applyEdition, currentEdition, localize, type EditionId } from '../game/editions';
 import { LANGS, allPacks, getLang, pack, setLang, tr, type Lang } from '../i18n';
 import { JAIL_FINE, TILES } from '../game/board';
 import { DAILY_ROUNDS, dailyEdition, dailyNumber, dailyPlayers, dailyResult, dailySeed, dailySettings, dailyStreak, todayKey } from './daily';
 import { el, escapeHtml, money, toast } from './fx';
 import { play, unlockAudio } from './sound';
+import type { World } from './world/world';
 
 export const TOKENS = ['🚀', '🏎️', '🐱', '🦖', '🎩', '⛵', '👑', '🐶', '🦊', '🐼', '🐸', '🦄', '🐙', '🍕', '⚽', '🎸'];
 /**
@@ -72,9 +74,21 @@ const skylineSvg = `
   <g fill="#ffd166" opacity=".8">${Array.from({ length: 70 }, (_, i) => `<rect x="${(i * 157) % 1180 + 10}" y="${100 + ((i * 53) % 100)}" width="5" height="7" rx="1"><animate attributeName="opacity" values="1;.2;1" dur="${3 + (i % 5)}s" begin="${i % 7}s" repeatCount="indefinite"/></rect>`).join('')}</g>
 </svg>`;
 
+/** A half-built city for the start screen, in the colours and tokens the players picked. */
+const SHOWCASE: [tile: number, seat: number, houses: number][] = [
+  [1, 0, 3], [3, 0, 3], [5, 1, 0], [6, 1, 1], [8, 1, 2], [9, 1, 2], [12, 2, 0], [13, 3, 0], [14, 2, 0], [16, 0, 4], [18, 0, 4], [19, 0, 5], [21, 1, 5], [23, 1, 4],
+  [24, 1, 5], [25, 0, 0], [26, 2, 3], [27, 2, 3], [29, 2, 4], [31, 3, 4], [32, 3, 5], [34, 3, 4], [35, 3, 0], [37, 0, 5], [39, 0, 5], [28, 3, 0], [15, 2, 0],
+];
+function showcase(seats: Seat[]): GameState {
+  const state = Game.create(seats.map((s) => ({ name: s.name, token: s.token, color: s.color, ai: true })), {}, 1).state;
+  for (const [tile, seat, houses] of SHOWCASE) state.props[tile] = { owner: seat, houses, mortgaged: false };
+  [24, 7, 33, 12].forEach((pos, i) => (state.players[i].pos = pos));
+  return state;
+}
+
 type SetupMode = 'classic' | 'teams' | 'daily';
 
-export function renderSetup(host: HTMLElement, opts: { hasSave: boolean; onStart: (r: SetupResult) => void; onContinue: () => void; onRules: () => void }) {
+export function renderSetup(host: HTMLElement, opts: { hasSave: boolean; onStart: (r: SetupResult) => void; onContinue: () => void; onRules: () => void }): { showWorld: (w: World) => void } {
   const saved = loadSetup();
   let count = saved?.count ?? 2;
   let mode: SetupMode = saved?.mode ?? (saved?.settings?.teams ? 'teams' : 'classic');
@@ -98,15 +112,31 @@ export function renderSetup(host: HTMLElement, opts: { hasSave: boolean; onStart
   host.innerHTML = '';
   host.appendChild(root);
 
+  let world: World | null = null;
+  let shown = '';
+  /** Keeps the city behind the menu in step with the chosen colours, tokens, board and language. */
+  const syncWorld = () => {
+    if (!world) return;
+    const key = [settings.edition, getLang(), ...seats.map((s) => s.color + s.token)].join();
+    if (key === shown) return;
+    shown = key;
+    world.attract(showcase(seats));
+  };
+
   const draw = () => {
+    syncWorld();
+    const scroll = root.querySelector('.setup-scroll')?.scrollTop ?? 0;
     const rulesOpen = root.querySelector('details')?.open ?? false;
     const daily = mode === 'daily';
     const ending = settings.goal ? 'race' : settings.roundLimit ? 'rounds' : 'last';
     root.innerHTML = `
       <div class="setup-bg">${skylineSvg}<div class="stars"></div></div>
-      <div class="setup-card">
-        <div class="logo"><span class="logo-sky">SKYLINE</span><span class="logo-ty">TYCOON</span></div>
+      <div class="setup-hero">
+        <h1 class="logo"><span class="logo-sky">SKYLINE</span> <span class="logo-ty">TYCOON</span></h1>
         <p class="tagline">${escapeHtml(tr(currentEdition().blurb))}</p>
+      </div>
+      <div class="setup-card">
+        <div class="setup-scroll">
         <div class="setup-actions-top"></div>
         <div class="mode-tabs" role="tablist">${(
           [
@@ -193,9 +223,13 @@ export function renderSetup(host: HTMLElement, opts: { hasSave: boolean; onStart
           </div>
         </details>`
         }
-        <button class="btn ${daily ? 'gold' : 'primary'} big start-btn">${daily ? (dailyResult(todayKey()) ? tr('Play again (practice)') : tr("▶ Play today's challenge")) : tr('Start game')}</button>
-        <button class="btn ghost rules-btn">${tr('How to play')}</button>
+        </div>
+        <div class="setup-foot">
+          <button class="btn ghost rules-btn">${tr('How to play')}</button>
+          <button class="btn primary big start-btn">${daily ? (dailyResult(todayKey()) ? tr('Play again (practice)') : tr("▶ Play today's challenge")) : tr('Start game')}</button>
+        </div>
       </div>`;
+    root.querySelector('.setup-scroll')!.scrollTop = scroll;
 
     const top = root.querySelector('.setup-actions-top')!;
     if (opts.hasSave) {
@@ -214,7 +248,7 @@ export function renderSetup(host: HTMLElement, opts: { hasSave: boolean; onStart
       const row = el('div', 'seat');
       row.style.setProperty('--pc', s.color);
       row.innerHTML = `
-        <button class="seat-token" title="${tr('Choose token')}" aria-haspopup="true" aria-expanded="false">${s.token}</button>
+        <button class="seat-token" title="${tr('Choose token')}" aria-label="${tr('Choose token')}" aria-haspopup="true" aria-expanded="false">${s.token}</button>
         <input class="seat-name" maxlength="14" value="${escapeHtml(s.name)}" aria-label="${tr('Player {n} name', { n: i + 1 })}"/>
         ${
           daily
@@ -242,7 +276,7 @@ export function renderSetup(host: HTMLElement, opts: { hasSave: boolean; onStart
           const taken = seats.slice(0, count).some((x) => x !== s && x.token === t);
           return `<button data-token="${t}" class="${t === s.token ? 'on' : ''}" ${taken ? `disabled title="${tr('Taken by another player')}"` : ''} aria-pressed="${t === s.token}">${t}</button>`;
         }).join('')}</div>
-        <div class="color-pick" role="group" aria-label="${tr('Player {n} colour', { n: i + 1 })}">${COLORS.map((c) => `<button class="${c === s.color ? 'on' : ''}" data-color="${c}" style="--sw:${c}" aria-label="${tr(COLOR_NAMES[COLORS.indexOf(c)])}" aria-pressed="${c === s.color}"></button>`).join('')}</div>`;
+        <div class="color-pick" hidden role="group" aria-label="${tr('Player {n} colour', { n: i + 1 })}">${COLORS.map((c) => `<button class="${c === s.color ? 'on' : ''}" data-color="${c}" style="--sw:${c}" aria-label="${tr(COLOR_NAMES[COLORS.indexOf(c)])}" aria-pressed="${c === s.color}"></button>`).join('')}</div>`;
       row.querySelectorAll<HTMLButtonElement>('[data-color]').forEach((b) =>
         b.addEventListener('click', () => {
           // Colours stay unique: swap with whoever already has it.
@@ -263,8 +297,9 @@ export function renderSetup(host: HTMLElement, opts: { hasSave: boolean; onStart
       // Tapping the token opens a grid of every emoji; ones other players use are greyed out.
       const tokenBtn = row.querySelector<HTMLButtonElement>('.seat-token')!;
       const grid = row.querySelector<HTMLElement>('.token-pick')!;
+      const colors = row.querySelector<HTMLElement>('.color-pick')!;
       tokenBtn.addEventListener('click', () => {
-        grid.hidden = !grid.hidden;
+        grid.hidden = colors.hidden = !grid.hidden;
         tokenBtn.setAttribute('aria-expanded', String(!grid.hidden));
         play('click');
       });
@@ -405,6 +440,15 @@ export function renderSetup(host: HTMLElement, opts: { hasSave: boolean; onStart
     });
   };
   draw();
+  return {
+    showWorld: (w) => {
+      world = w;
+      const card = root.querySelector('.setup-card')!.getBoundingClientRect();
+      const wide = window.innerWidth >= 900;
+      w.setInsets({ l: 0, t: 0, r: wide ? window.innerWidth - card.left : 0, b: wide ? 0 : window.innerHeight * 0.55 });
+      syncWorld();
+    },
+  };
 }
 
 const RULES_HTML = `

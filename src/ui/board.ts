@@ -1,8 +1,32 @@
 import { GROUPS, JAIL_INDEX, TILES } from '../game/board';
 import type { GameState } from '../game/types';
 import { tr } from '../i18n';
-import { el, escapeHtml, money, sleep } from './fx';
+import { centerOf, el, escapeHtml, money, sleep } from './fx';
 import { play } from './sound';
+
+/** What the game controller needs from a board. The flat board and the 3D world both provide it. */
+export interface BoardLike {
+  root: HTMLElement;
+  center: HTMLElement;
+  onTileClick: (i: number) => void;
+  resize(size: number): void;
+  setTokens(state: GameState): void;
+  moveToken(pid: number, path: number[], stepMs: number, jump?: boolean, jailed?: boolean): Promise<void>;
+  renderTiles(state: GameState, changed?: number, built?: boolean): void;
+  markOwner(state: GameState, pid: number | null): void;
+  showReach(pos: number | null): void;
+  highlight(i: number | null): void;
+  /** Screen positions, for effects that fly between the board and the player cards. */
+  tokenPoint(pid: number): { x: number; y: number };
+  tilePoint(i: number): { x: number; y: number };
+  centerPoint(): { x: number; y: number };
+}
+
+export interface DiceLike {
+  show(values: [number, number]): void;
+  roll(values: [number, number], duration: number): Promise<void>;
+  point(): { x: number; y: number };
+}
 
 /** Corner size as a fraction of the board edge. */
 const CORNER = 0.135;
@@ -25,7 +49,7 @@ function gridPos(i: number): [number, number] {
   return [1 + (i - 30), 11];
 }
 
-export class BoardView {
+export class BoardView implements BoardLike {
   root = el('div', 'board');
   center = el('div', 'board-center');
   tokenLayer = el('div', 'token-layer');
@@ -109,12 +133,16 @@ export class BoardView {
     return { x: B - C + outer, y: C + (i - 30 - 0.5) * S };
   }
 
-  tileElement(i: number) {
-    return this.tiles[i];
+  tilePoint(i: number) {
+    return centerOf(this.tiles[i]);
   }
 
-  tokenElement(pid: number) {
-    return this.tokens.get(pid);
+  tokenPoint(pid: number) {
+    return centerOf(this.tokens.get(pid)?.querySelector('.token-body') ?? this.root);
+  }
+
+  centerPoint() {
+    return centerOf(this.center);
   }
 
   /** Offset for several tokens sharing a tile, so they fan out instead of overlapping. */

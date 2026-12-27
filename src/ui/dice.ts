@@ -1,4 +1,5 @@
-import { el } from './fx';
+import type { DiceLike } from './board';
+import { centerOf, el } from './fx';
 
 /** Pip positions on a 3x3 grid for each face value. */
 const PIPS: Record<number, number[]> = {
@@ -54,12 +55,16 @@ class Die {
   }
 }
 
-export class DicePair {
+export class DicePair implements DiceLike {
   root = el('div', 'dice');
   private dice = [new Die(), new Die()];
 
   constructor() {
     for (const d of this.dice) this.root.appendChild(d.root);
+  }
+
+  point() {
+    return centerOf(this.root);
   }
 
   show(values: [number, number]) {
