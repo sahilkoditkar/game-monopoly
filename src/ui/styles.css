@@ -213,6 +213,7 @@ select {
 .setup {
   min-height: 100dvh;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 24px 14px;
   position: relative;
@@ -2153,7 +2154,13 @@ select {
 .game.portrait .pcard::before {
   width: 44px;
 }
-.token-pick[hidden] {
+.look-pick {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.look-pick[hidden] {
   display: none;
 }
 
@@ -3176,6 +3183,63 @@ body.docked .auction-modal .auction-grid {
   background: var(--panel-solid);
   box-shadow: inset 0 1px 0 var(--line), 0 -12px 24px rgba(8, 11, 32, 0.45);
 }
+.setup-foot .btn {
+  padding-inline: 0.9em;
+}
 .setup-foot .start-btn {
   flex: 1;
+  min-width: 0;
+  white-space: normal;
+  line-height: 1.15;
+}
+
+/* ------------------------------------------------------------ setup: shorter */
+
+/* A title with its choice beside it instead of below. */
+.setup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.setup-row .section-title {
+  min-width: 0;
+}
+.setup-row .count-seg {
+  align-self: auto;
+}
+/* A small arrow on the token: tapping it opens the emoji and colour choices. */
+.seat-token {
+  position: relative;
+}
+.seat-token::after {
+  content: '▾';
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: 700 0.75rem/1 var(--font);
+  color: #1d2142;
+  background: var(--gold);
+  box-shadow: 0 0 0 2px var(--panel-solid);
+}
+.seat-token[aria-expanded='true']::after {
+  content: '▴';
+}
+/* Opening the choices scrolls them clear of the Start bar. */
+.seat {
+  scroll-margin: 10px 0 100px;
+}
+/* Wide enough: the AI level sits on the seat's own row. */
+@media (min-width: 600px) {
+  .seat:has(.seat-diff):not(:has(.team-seg)) {
+    grid-template-columns: auto 1fr auto auto;
+  }
+  .seat:not(:has(.team-seg)) .seat-diff {
+    grid-column: auto;
+  }
 }

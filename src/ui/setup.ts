@@ -98,6 +98,9 @@ export function renderSetup(host: HTMLElement, opts: { hasSave: boolean; onStart
   host.innerHTML = '';
   host.appendChild(root);
 
+  /** The seat whose token and colour choices are open. */
+  let picking = -1;
+
   const draw = () => {
     const rulesOpen = root.querySelector('details')?.open ?? false;
     const daily = mode === 'daily';
@@ -119,8 +122,8 @@ export function renderSetup(host: HTMLElement, opts: { hasSave: boolean; onStart
           .join('')}</div>
         ${daily ? dailyInfo() : mode === 'teams' ? `<p class="mode-note">${tr('4 players in two teams. Teammates pay no rent to each other, share colour sets, and win together.')}</p>` : ''}
 
-        <div class="section-title">${daily ? tr('You') : tr('Players')}</div>
-        ${mode === 'classic' ? `<div class="seg count-seg">${[2, 3, 4].map((n) => `<button class="${n === count ? 'on' : ''}" data-count="${n}" aria-label="${tr('{n} players', { n })}">${n}</button>`).join('')}</div>` : ''}
+        <div class="setup-row"><div class="section-title">${daily ? tr('You') : tr('Players')}</div>
+        ${mode === 'classic' ? `<div class="seg count-seg">${[2, 3, 4].map((n) => `<button class="${n === count ? 'on' : ''}" data-count="${n}" aria-label="${tr('{n} players', { n })}">${n}</button>`).join('')}</div>` : ''}</div>
         <div class="seats"></div>
         ${daily ? `<p class="mode-note">${tr('Against {names} (Normal).', { names: dailyPlayers({ name: '', token: seats[0].token, color: seats[0].color }).slice(1).map((o) => `${o.token} ${escapeHtml(o.name)}`).join(' · ') })}</p>` : ''}
 
@@ -170,9 +173,9 @@ export function renderSetup(host: HTMLElement, opts: { hasSave: boolean; onStart
         <p class="edition-note">${tr('Same prices and rules, only the names change')} · ${currentEdition().currency}</p>`
         }
 
-        <div class="section-title">Language · भाषा</div>
-        <div class="seg edition-seg lang-seg">${LANGS.map(([id, label]) => `<button class="${id === getLang() ? 'on' : ''}" data-lang="${id}" lang="${id}">${label}</button>`)
-          .join('')}</div>
+        <div class="setup-row"><div class="section-title">Language · भाषा</div>
+        <div class="seg small lang-seg">${LANGS.map(([id, label]) => `<button class="${id === getLang() ? 'on' : ''}" data-lang="${id}" lang="${id}">${label}</button>`)
+          .join('')}</div></div>
 
         ${
           daily
@@ -216,7 +219,7 @@ export function renderSetup(host: HTMLElement, opts: { hasSave: boolean; onStart
       const row = el('div', 'seat');
       row.style.setProperty('--pc', s.color);
       row.innerHTML = `
-        <button class="seat-token" title="${tr('Choose token')}" aria-haspopup="true" aria-expanded="false">${s.token}</button>
+        <button class="seat-token" title="${tr('Choose token')}" aria-label="${tr('Choose token')}" aria-haspopup="true" aria-expanded="${picking === i}">${s.token}</button>
         <input class="seat-name" maxlength="14" value="${escapeHtml(s.name)}" aria-label="${tr('Player {n} name', { n: i + 1 })}"/>
         ${
           daily
@@ -240,11 +243,13 @@ export function renderSetup(host: HTMLElement, opts: { hasSave: boolean; onStart
                 .join('')}</select>`
             : ''
         }
-        <div class="token-pick" role="group" aria-label="${tr('Player {n} token', { n: i + 1 })}" hidden>${TOKENS.map((t) => {
+        <div class="look-pick" ${picking === i ? '' : 'hidden'}>
+        <div class="token-pick" role="group" aria-label="${tr('Player {n} token', { n: i + 1 })}">${TOKENS.map((t) => {
           const taken = seats.slice(0, count).some((x) => x !== s && x.token === t);
           return `<button data-token="${t}" class="${t === s.token ? 'on' : ''}" ${taken ? `disabled title="${tr('Taken by another player')}"` : ''} aria-pressed="${t === s.token}">${t}</button>`;
         }).join('')}</div>
-        <div class="color-pick" role="group" aria-label="${tr('Player {n} colour', { n: i + 1 })}">${COLORS.map((c) => `<button class="${c === s.color ? 'on' : ''}" data-color="${c}" style="--sw:${c}" aria-label="${tr(COLOR_NAMES[COLORS.indexOf(c)])}" aria-pressed="${c === s.color}"></button>`).join('')}</div>`;
+        <div class="color-pick" role="group" aria-label="${tr('Player {n} colour', { n: i + 1 })}">${COLORS.map((c) => `<button class="${c === s.color ? 'on' : ''}" data-color="${c}" style="--sw:${c}" aria-label="${tr(COLOR_NAMES[COLORS.indexOf(c)])}" aria-pressed="${c === s.color}"></button>`).join('')}</div>
+        </div>`;
       row.querySelectorAll<HTMLButtonElement>('[data-color]').forEach((b) =>
         b.addEventListener('click', () => {
           // Colours stay unique: swap with whoever already has it.
@@ -262,15 +267,19 @@ export function renderSetup(host: HTMLElement, opts: { hasSave: boolean; onStart
           draw();
         }),
       );
-      // Tapping the token opens a grid of every emoji; ones other players use are greyed out.
+      // Tapping the token opens its look: every emoji (ones other players use are greyed out) and the colours.
       const tokenBtn = row.querySelector<HTMLButtonElement>('.seat-token')!;
-      const grid = row.querySelector<HTMLElement>('.token-pick')!;
       tokenBtn.addEventListener('click', () => {
-        grid.hidden = !grid.hidden;
-        tokenBtn.setAttribute('aria-expanded', String(!grid.hidden));
+        picking = picking === i ? -1 : i;
         play('click');
+        // In place, not a redraw, so the seats don't replay their entrance.
+        seatsEl.querySelectorAll<HTMLElement>('.seat').forEach((seat, k) => {
+          seat.querySelector<HTMLElement>('.look-pick')!.hidden = k !== picking;
+          seat.querySelector('.seat-token')!.setAttribute('aria-expanded', String(k === picking));
+        });
+        if (picking === i) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       });
-      grid.querySelectorAll<HTMLButtonElement>('[data-token]').forEach((b) =>
+      row.querySelectorAll<HTMLButtonElement>('[data-token]').forEach((b) =>
         b.addEventListener('click', () => {
           s.token = b.dataset.token!;
           play('click');
