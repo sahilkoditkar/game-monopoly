@@ -193,8 +193,10 @@ export function renderSetup(host: HTMLElement, opts: { hasSave: boolean; onStart
           </div>
         </details>`
         }
-        <button class="btn ${daily ? 'gold' : 'primary'} big start-btn">${daily ? (dailyResult(todayKey()) ? tr('Play again (practice)') : tr("▶ Play today's challenge")) : tr('Start game')}</button>
-        <button class="btn ghost rules-btn">${tr('How to play')}</button>
+        <div class="setup-foot">
+          <button class="btn ghost rules-btn">${tr('How to play')}</button>
+          <button class="btn ${daily ? 'gold' : 'primary'} big start-btn">${daily ? (dailyResult(todayKey()) ? tr('Play again (practice)') : tr("▶ Play today's challenge")) : tr('Start game')}</button>
+        </div>
       </div>`;
 
     const top = root.querySelector('.setup-actions-top')!;

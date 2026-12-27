@@ -214,9 +214,9 @@ select {
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 24px 14px 60px;
+  padding: 24px 14px;
   position: relative;
-  overflow: hidden;
+  overflow: clip;
 }
 .setup-bg {
   position: fixed;
@@ -3159,4 +3159,23 @@ body.docked .auction-modal .auction-grid {
 .tile:is(.left, .right) .news-badge {
   top: auto;
   bottom: 2px;
+}
+
+/* ------------------------------------------------------------ setup: Start is always on screen */
+
+/* Sticks to the bottom of the screen while the options above it scroll. */
+.setup-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  gap: 10px;
+  margin: 0 -22px -26px;
+  padding: 12px 22px calc(14px + env(safe-area-inset-bottom, 0px));
+  border-radius: 0 0 24px 24px;
+  background: var(--panel-solid);
+  box-shadow: inset 0 1px 0 var(--line), 0 -12px 24px rgba(8, 11, 32, 0.45);
+}
+.setup-foot .start-btn {
+  flex: 1;
 }
