@@ -585,9 +585,6 @@ select {
   align-items: center;
   text-align: center;
 }
-.tile.left .tile-inner {
-  transform: translate(-50%, -50%) rotate(90deg);
-}
 .tile.top .tile-inner {
   flex-direction: column-reverse;
 }
@@ -604,9 +601,6 @@ select {
 .tile.top .owner-bar {
   bottom: auto;
   top: 0;
-}
-.tile.right .tile-inner {
-  transform: translate(-50%, -50%) rotate(-90deg);
 }
 .tile.corner .tile-inner {
   width: var(--corner);
@@ -3065,4 +3059,104 @@ body.docked .auction-modal .auction-grid {
 }
 .opts label.rule.pick select {
   flex: none;
+}
+
+/* ------------------------------------------------------------ side tiles: upright, so city names read normally */
+
+/* Colour band on the edge facing the board, owner strip on the outer edge, text upright between them. */
+.tile:is(.left, .right) .tile-inner {
+  --strip: 20%;
+  width: var(--long);
+  height: var(--short);
+}
+.tile.left .tile-inner:has(.band) {
+  padding-right: var(--strip);
+}
+.tile.right .tile-inner:has(.band) {
+  padding-left: var(--strip);
+}
+.tile.left.owned .tile-inner {
+  padding-left: var(--strip);
+}
+.tile.right.owned .tile-inner {
+  padding-right: var(--strip);
+}
+.tile:is(.left, .right) .band {
+  position: absolute;
+  top: 0;
+  width: var(--strip);
+  height: 100%;
+  border: 0;
+}
+.tile.left .band {
+  right: 0;
+  border-left: 1px solid rgba(0, 0, 0, 0.35);
+}
+.tile.right .band {
+  left: 0;
+  border-right: 1px solid rgba(0, 0, 0, 0.35);
+}
+.tile:is(.left, .right) .houses {
+  flex-direction: column;
+}
+.tile:is(.left, .right) .house {
+  width: auto;
+  height: 18%;
+}
+.tile:is(.left, .right) .hotel {
+  width: 82%;
+  aspect-ratio: 5 / 4;
+}
+.tile:is(.left, .right) .owner-bar {
+  top: 0;
+  width: 0;
+  height: 100%;
+  transition: width 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.tile.left .owner-bar {
+  right: auto;
+}
+.tile.right .owner-bar {
+  left: auto;
+}
+.tile:is(.left, .right).owned .owner-bar {
+  width: var(--strip);
+}
+/* Less height than the top and bottom tiles, so the price makes way once somebody owns the tile. */
+.tile:is(.left, .right).owned .tile-price {
+  display: none;
+}
+.tile:is(.left, .right) .tile-price {
+  padding-bottom: 3%;
+}
+.tile:is(.left, .right) .tile-name {
+  padding-top: 4%;
+}
+/* Clear of the frame in the owner's colour. */
+.tile:is(.left, .right).owned .tile-name {
+  padding-top: 5px;
+}
+.board.compact .tile:is(.left, .right).owned .tile-name {
+  padding-top: 3px;
+  max-height: calc(2.2em + 3px);
+}
+/* The mortgage stripes and the rent badge leave the name readable. */
+.tile:is(.left, .right).mortgaged .tile-inner::after {
+  inset: 32% 0 0;
+}
+.tile.left.mortgaged .tile-inner::after {
+  left: var(--strip);
+}
+.tile.right.mortgaged .tile-inner::after {
+  right: var(--strip);
+}
+.tile.left.mortgaged .tile-inner:has(.band)::after {
+  right: var(--strip);
+}
+.tile.right.mortgaged .tile-inner:has(.band)::after {
+  left: var(--strip);
+}
+.tile:is(.left, .right) .news-badge {
+  top: auto;
+  bottom: 2px;
 }
