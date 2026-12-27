@@ -840,6 +840,31 @@ export class GameApp {
     };
     update();
     this.phaseModal = { key, handle: m, update };
+    this.keepTileInView(m, p.pos);
+  }
+
+  /** On phones the buy window covers the lower part of the screen: scroll so the tile it is about stays above it. */
+  private keepTileInView(m: ModalHandle, tile: number) {
+    if (!window.matchMedia('(max-width: 600px)').matches) return;
+    const startY = window.scrollY;
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    this.board.highlight(tile);
+    // offsetHeight ignores the slide-in, so this is where the window will end up.
+    const sheetTop = window.innerHeight - m.root.querySelector<HTMLElement>('.modal')!.offsetHeight;
+    const top = this.root.querySelector<HTMLElement>('.topbar')!.offsetHeight + 8;
+    const rect = this.board.tileElement(tile).getBoundingClientRect();
+    const by = rect.top < top ? rect.top - top : Math.max(0, Math.min(rect.bottom + 12 - sheetTop, rect.top - top));
+    if (by) {
+      // Room to scroll that far even when the page is short.
+      const spare = document.documentElement.scrollHeight - window.innerHeight - startY;
+      if (by > spare) this.root.style.paddingBottom = `${Math.ceil(by - spare)}px`;
+      window.scrollTo({ top: startY + by, behavior });
+    }
+    void m.closed.then(() => {
+      this.board.highlight(null);
+      this.root.style.paddingBottom = '';
+      if (by) window.scrollTo({ top: startY, behavior });
+    });
   }
 
   /** One line on what owning `tile` would mean for `pid`: completing a set, blocking a rival, etc. */

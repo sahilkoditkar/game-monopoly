@@ -294,3 +294,41 @@ test('team mode, race mode and early building play through', async ({ page }) =>
   await expect(page.locator('.gameover-modal .winner')).toContainText('Team');
   expect(errors).toEqual([]);
 });
+
+test('setup: Start stays on screen, and colours open with the token', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('.start-btn')).toBeInViewport({ ratio: 1 });
+  await page.click('.mode-tabs [data-mode="daily"]');
+  await expect(page.locator('.start-btn')).toBeInViewport({ ratio: 1 });
+  await page.click('.mode-tabs [data-mode="classic"]');
+  const seat = page.locator('.seat').first();
+  await expect(seat.locator('.color-pick')).toBeHidden();
+  await seat.locator('.seat-token').click();
+  await seat.locator('.color-pick button').nth(4).click();
+  await expect(seat.locator('.color-pick button').nth(4)).toHaveClass('on');
+  await seat.locator('.seat-token').click();
+  await expect(seat.locator('.color-pick')).toBeHidden();
+});
+
+test('buying: the tile for sale stays in view, wherever it is on the board', async ({ page }) => {
+  const errors = watchErrors(page);
+  await open(page);
+  // Phones held sideways have no room beside the board; they keep the "View board" button.
+  test.skip(page.viewportSize()!.height < 520, 'short screens use View board');
+  await startGame(page, 2);
+  await playTurns(page, 1);
+  for (const pos of [1, 9, 11, 39]) {
+    await editSave(page, new Function('s', `s.props = {}; s.current = 0; s.phase = 'buy'; s.players[0].inJail = false; s.players[0].pos = ${pos};`) as (s: Record<string, any>) => void);
+    await expect(page.locator('.buy-modal.open')).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate((i) => {
+          const t = document.querySelector(`.board .tile[data-index="${i}"]`)!.getBoundingClientRect();
+          const m = document.querySelector('.buy-modal .modal')!.getBoundingClientRect();
+          return t.top >= 0 && t.bottom <= window.innerHeight && (t.bottom <= m.top || t.right <= m.left);
+        }, pos),
+      )
+      .toBe(true);
+  }
+  expect(errors).toEqual([]);
+});
