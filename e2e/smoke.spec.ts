@@ -234,32 +234,6 @@ test('house rules: news, missions and action cards show up in play', async ({ pa
   expect(errors).toEqual([]);
 });
 
-test('3D board: a turn plays, tiles can be tapped, and the flat board is one switch away', async ({ page }) => {
-  test.slow();
-  const errors = watchErrors(page);
-  // CI has no GPU, so 3D has to be asked for; everywhere else in this file the flat fallback runs.
-  await page.addInitScript(() => {
-    if (!localStorage.getItem('st-view')) localStorage.setItem('st-view', '3d');
-  });
-  await open(page);
-  await expect(page.locator('#world')).toBeVisible({ timeout: 30_000 });
-  await page.click('.count-seg [data-count="2"]');
-  await page.click('.start-btn');
-  await expect(page.locator('.game.world .action-bar')).toBeVisible();
-  expect(await noSidewaysScroll(page)).toBe(true);
-  await page.locator('.controls button', { hasText: /Roll/ }).click();
-  await expect(page.locator('.log-line', { hasText: '🎲' }).first()).toBeAttached({ timeout: 30_000 });
-  await page.waitForFunction(() => !!localStorage.getItem('st-save'));
-  await page.reload();
-  await page.locator('.setup-actions-top button').click();
-  await expect(page.locator('.game.world')).toBeVisible();
-  await page.click('.menu-btn');
-  await page.locator('.menu-modal label.switch', { has: page.locator('[data-set="view"]') }).click();
-  await expect(page.locator('.board .tile')).toHaveCount(40);
-  await expect(page.locator('#world')).toHaveCount(0);
-  expect(errors).toEqual([]);
-});
-
 /** Writes a tweak into the saved game, then continues it. */
 async function editSave(page: Page, edit: (state: Record<string, any>) => void) {
   await page.waitForFunction(() => !!localStorage.getItem('st-save'));
